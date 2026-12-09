@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
+import Link from "next/link";
+import { ChevronRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,8 +29,33 @@ export function GeraisTab({
   colaboradoresAtivos: Colaborador[];
   participacoesTodas: ParticipacaoItem[];
 }) {
+  // Busca pelo nome do treinamento (a busca do topo da tela é por nome de colaborador).
+  const [buscaTreinamento, setBuscaTreinamento] = useState("");
+  const termo = normalizar(buscaTreinamento.trim());
+  const treinamentosVisiveis = termo
+    ? treinamentos.filter((t) => normalizar(t.nome).includes(termo))
+    : treinamentos;
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={buscaTreinamento}
+            onChange={(e) => setBuscaTreinamento(e.target.value)}
+            placeholder="Buscar treinamento (ex.: green belt)"
+            className="pl-8"
+            aria-label="Buscar treinamento pelo nome"
+          />
+        </div>
+        {termo && (
+          <span className="text-xs text-muted-foreground">
+            {treinamentosVisiveis.length} de {treinamentos.length} treinamento(s)
+          </span>
+        )}
+      </div>
+
       <div className="overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-border text-xs uppercase text-muted-foreground">
@@ -44,21 +71,25 @@ export function GeraisTab({
             </tr>
           </thead>
           <tbody>
-            {treinamentos.map((t) => (
-              <LinhaTreinamentoGeral
-                key={t.id}
-                treinamento={t}
-                categorias={categorias}
-                colaboradoresAtivos={colaboradoresAtivos}
-                participantesAtuaisIds={participacoesTodas
-                  .filter((p) => p.treinamento_id === t.id)
-                  .map((p) => p.colaborador_id)}
-              />
-            ))}
-            {treinamentos.length === 0 && (
+            {treinamentosVisiveis.map((t) => {
+              const participantes = participacoesTodas
+                .filter((p) => p.treinamento_id === t.id)
+                .sort((a, b) => a.colaborador_nome.localeCompare(b.colaborador_nome, "pt-BR"));
+              return (
+                <LinhaTreinamentoGeral
+                  key={t.id}
+                  treinamento={t}
+                  categorias={categorias}
+                  colaboradoresAtivos={colaboradoresAtivos}
+                  participantes={participantes}
+                  participantesAtuaisIds={participantes.map((p) => p.colaborador_id)}
+                />
+              );
+            })}
+            {treinamentosVisiveis.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-4 py-6 text-center text-muted-foreground">
-                  Nenhum treinamento geral registrado.
+                  {termo ? `Nenhum treinamento encontrado para "${buscaTreinamento}".` : "Nenhum treinamento geral registrado."}
                 </td>
               </tr>
             )}
@@ -83,14 +114,17 @@ function LinhaTreinamentoGeral({
   treinamento,
   categorias,
   colaboradoresAtivos,
+  participantes,
   participantesAtuaisIds,
 }: {
   treinamento: TreinamentoItem;
   categorias: { id: string; nome: string }[];
   colaboradoresAtivos: Colaborador[];
+  participantes: ParticipacaoItem[];
   participantesAtuaisIds: string[];
 }) {
   const [editando, setEditando] = useState(false);
+  const [aberto, setAberto] = useState(false);
 
   if (editando) {
     return (
@@ -110,8 +144,20 @@ function LinhaTreinamentoGeral({
   }
 
   return (
-    <tr className="border-b border-border last:border-0">
-      <td className="px-4 py-2 font-medium text-foreground">{treinamento.nome}</td>
+    <>
+    <tr
+      className={`cursor-pointer border-b border-border last:border-0 hover:bg-muted/30 ${aberto ? "bg-muted/20" : ""}`}
+      onClick={() => setAberto(!aberto)}
+      title={aberto ? "Fechar a lista de participantes" : "Ver quem fez este treinamento"}
+    >
+      <td className="px-4 py-2 font-medium text-foreground">
+        <span className="flex items-center gap-1.5">
+          <ChevronRight
+            className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${aberto ? "rotate-90" : ""}`}
+          />
+          {treinamento.nome}
+        </span>
+      </td>
       <td className="px-4 py-2 text-muted-foreground">{treinamento.categoria_nome ?? "—"}</td>
       <td className="px-4 py-2 text-muted-foreground">{formatarData(treinamento.data)}</td>
       <td className="px-4 py-2 text-muted-foreground">{treinamento.carga_horaria}h</td>
@@ -119,8 +165,12 @@ function LinhaTreinamentoGeral({
         {formatarMoeda(treinamento.custo_total) ?? "—"}
       </td>
       <td className="px-4 py-2 text-muted-foreground">{treinamento.instrutor ?? "—"}</td>
-      <td className="px-4 py-2 text-muted-foreground">{treinamento.total_participantes}</td>
-      <td className="px-4 py-2 text-right">
+      <td className="px-4 py-2">
+        <span className="font-medium text-primary underline-offset-2 hover:underline">
+          {treinamento.total_participantes}
+        </span>
+      </td>
+      <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-end gap-1">
           <Button type="button" variant="ghost" size="sm" onClick={() => setEditando(true)}>
             Editar
@@ -132,7 +182,48 @@ function LinhaTreinamentoGeral({
         </div>
       </td>
     </tr>
+    {aberto && (
+      <tr className="border-b border-border bg-muted/20 last:border-0">
+        <td colSpan={8} className="px-4 pb-4 pt-1">
+          <div className="ml-6 rounded-md border border-border bg-card">
+            <p className="border-b border-border px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {participantes.length} participante(s) · setor e função na data do treinamento
+            </p>
+            {participantes.length === 0 ? (
+              <p className="px-3 py-3 text-sm text-muted-foreground">Nenhum participante registrado.</p>
+            ) : (
+              <ul className="grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-3">
+                {participantes.map((p) => (
+                  <li key={p.participante_id} className="px-3 py-2">
+                    <Link
+                      href={`/colaboradores/${p.colaborador_id}`}
+                      className="font-medium text-foreground hover:text-primary hover:underline"
+                    >
+                      {p.colaborador_nome}
+                    </Link>
+                    {p.status_rh === "desligado" && (
+                      <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        Desligado
+                      </span>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {[p.setor_nome, p.cargo_nome].filter(Boolean).join(" · ") || "—"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </td>
+      </tr>
+    )}
+    </>
   );
+}
+
+// Busca sem diferenciar maiúsculas nem acentos ("lideranca" encontra "Liderança").
+function normalizar(texto: string) {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 function FormularioEdicaoTreinamentoGeral({
